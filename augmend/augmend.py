@@ -130,8 +130,14 @@ class Augmend(BaseAugmend):
     
 
 class Choice(BaseAugmend):
-    def __init__(self, *transforms, weights=None):
-        super().__init__(*transforms)
+    def __init__(self, *transforms, weights=None, rng=None):
+        """
+        :param weights, sequence of float:
+            relative probabilities of the transforms (default: equal)
+        :param rng, np.random.RandomState or np.random.Generator:
+            if None, numpy's global RandomState of the calling process is used at call time
+        """
+        super().__init__(*transforms, rng=rng)
         self._weights = _normalized_weights(weights,len(transforms))
 
     def _call(self, x, rng):

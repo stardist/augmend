@@ -96,6 +96,20 @@ def test_call_rng_does_not_replace_pipeline_rng():
     assert aug._rng is np.random.mtrand._rand
 
 
+def test_choice_rng():
+    def _choices():
+        aug = A.Choice(A.Identity(), A.Lambda(lambda x, rng: -x), rng=np.random.RandomState(3))
+        return [aug(x).sum() > 0 for _ in range(20)]
+
+    x = _image()
+    np.random.seed(0)
+    a = _choices()
+    # the pipeline rng is used, not the global one
+    assert np.random.rand() == np.random.RandomState(0).rand()
+    assert a == _choices()
+    assert len(set(a)) == 2
+
+
 @pytest.mark.parametrize("seed", (0, 1, 2))
 def test_generator_rng(seed):
     aug = A.Augmend()
