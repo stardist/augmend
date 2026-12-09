@@ -1,6 +1,6 @@
 """
 Create the example images of the "Available augmentations" section in Readme.md
-(input followed by random outputs).
+(one random output per transform, Identity shows the input).
 """
 import argparse
 from pathlib import Path
@@ -19,6 +19,7 @@ from augmend import (
     FlipRot90,
     GaussianBlur,
     HEStaining,
+    Identity,
     IntensityScaleShift,
     IsotropicScale,
     RandomCrop,
@@ -29,6 +30,7 @@ from augmend import (
 from augmend.data import test_image_he_2d, test_image_nuclei_2d
 
 GRAY = {
+    "identity": Identity(),
     "fliprot90": FlipRot90(),
     "flip": Flip(),
     "rotate": Rotate(),
@@ -46,6 +48,7 @@ GRAY = {
 }
 
 RGB = {
+    "identity_rgb": Identity(),
     "color_jitter": ColorJitter(brightness=0.3, contrast=0.3, saturation=0.3, hue=0.05),
     "he_staining": HEStaining(),
     "intensity_scale_shift_invert": IntensityScaleShift(scale=(0.5, 1.5), shift=(-0.1, 0.1), axis=(0, 1), invert=True),
@@ -67,10 +70,10 @@ def he_image(size=192):
 
 
 def strip(x, outputs, gap=6):
-    """Input followed by outputs on a white canvas, outputs smaller than the input are centered."""
+    """Outputs side by side on a white canvas of the input size, outputs smaller than the input are centered."""
     h, w = x.shape[:2]
-    canvas = np.ones((h, (len(outputs) + 1) * (w + gap) - gap) + x.shape[2:], np.float32)
-    for i, y in enumerate([x, *outputs]):
+    canvas = np.ones((h, len(outputs) * (w + gap) - gap) + x.shape[2:], np.float32)
+    for i, y in enumerate(outputs):
         y = np.clip(y, 0, 1)
         dy, dx = (h - y.shape[0]) // 2, (w - y.shape[1]) // 2
         x0 = i * (w + gap) + dx
@@ -81,7 +84,7 @@ def strip(x, outputs, gap=6):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.ArgumentDefaultsHelpFormatter)
     parser.add_argument("-o", "--outdir", type=Path, default=Path(__file__).parents[1] / "imgs" / "examples")
-    parser.add_argument("-n", "--n-samples", type=int, default=3)
+    parser.add_argument("-n", "--n-samples", type=int, default=1)
     parser.add_argument("-s", "--seed", type=int, default=1)
     args = parser.parse_args()
 
