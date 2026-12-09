@@ -20,7 +20,6 @@ Requires Python >= 3.10.
 ```bash
 pip install augmend
 pip install "augmend[gpu]"  # GPU support via gputools
-pip install "augmend[he]"   # H&E stain augmentation via scikit-learn
 pip install git+https://github.com/stardist/augmend.git  # from source
 ```
 
@@ -196,7 +195,7 @@ Each example shows the input followed by three random outputs, created with [`sc
 | `DropEdgePlanes(width=30)` | Set the planes of thickness `width` at a random edge to `val` | <img src="imgs/examples/drop_edge_planes.png" width="400"> |
 | **RGB (channels last, `uint8` or float in [0, 1])** | | |
 | `ColorJitter(brightness=0.3, contrast=0.3, saturation=0.3, hue=0.05)` | Random brightness, contrast, saturation and hue changes, as in torchvision's `ColorJitter` | <img src="imgs/examples/color_jitter.png" width="400"> |
-| `HEStaining()` | Random perturbation of the estimated H&E stain vectors and stain amounts (requires `augmend[he]`) | <img src="imgs/examples/he_staining.png" width="400"> |
+| `HEStaining()` | Random perturbation of the estimated H&E stain vectors and stain amounts | <img src="imgs/examples/he_staining.png" width="400"> |
 | `IntensityScaleShift(scale=(0.5, 1.5), shift=(-0.1, 0.1), axis=(0, 1), invert=True)` | Scale and shift `1 - x` per channel, so a bright background stays bright | <img src="imgs/examples/intensity_scale_shift_invert.png" width="400"> |
 
 Transforms can be combined: `t1 + t2` applies both in sequence, `t1 | t2` one of them at random. `Identity()` leaves the input unchanged (e.g. labels under intensity transforms), and `Lambda(func)` wraps a function `func(x, rng)`. `Choice(t1, t2, weights=...)` is a pipeline that applies one of its transforms at random.

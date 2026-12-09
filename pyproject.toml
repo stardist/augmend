@@ -18,8 +18,7 @@ classifiers = [
 
 [project.optional-dependencies]
 gpu = ["gputools"]
-he = ["scikit-learn"]
-test = ["pytest", "scikit-learn"]
+test = ["pytest"]
 
 [project.urls]
 Homepage = "https://github.com/stardist/augmend"

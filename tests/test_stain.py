@@ -2,13 +2,10 @@ import pickle
 
 import numpy as np
 import pytest
+from scipy.ndimage import gaussian_filter
 
-pytest.importorskip("sklearn")
-
-from scipy.ndimage import gaussian_filter  # noqa: E402
-
-from augmend import Augmend, HEStaining, Identity  # noqa: E402
-from augmend.transforms.stain import estimate_stain_matrix  # noqa: E402
+from augmend import Augmend, HEStaining, Identity
+from augmend.transforms.stain import estimate_stain_matrix
 
 # Ruifrok & Johnston H&E stain vectors
 M_TRUE = np.array([[0.65, 0.70, 0.29], [0.07, 0.99, 0.11]])

@@ -1,8 +1,6 @@
 """
 H&E stain augmentation: perturb stain vectors and stain amounts estimated via NMF of optical densities.
 """
-import warnings
-
 import numpy as np
 
 from .base import BaseTransform
@@ -30,6 +28,33 @@ def _to_unit_range(x):
     raise ValueError(f"HEStaining expects uint8 or float (in [0, 1]) images, got dtype {x.dtype}")
 
 
+def _nmf(V, n_components=2, n_iter=200, l1_reg=0.001, seed=0):
+    """
+    Non-negative matrix factorization V ~ W @ H by coordinate descent (HALS), minimizing
+    0.5 * |V - W @ H|^2 + l1_reg * n_features * |W|_1 (as sklearn's NMF with alpha_W=l1_reg, l1_ratio=1).
+
+    :return ndarray:
+        H of shape (n_components, n_features)
+    """
+    rs = np.random.RandomState(seed)
+    avg = np.sqrt(V.mean() / n_components)
+    # W is stored transposed, (n_components, n_samples), for contiguous row updates
+    W = np.abs(avg * rs.standard_normal((n_components, len(V))))
+    H = np.abs(avg * rs.standard_normal((n_components, V.shape[1])))
+    l1 = l1_reg * V.shape[1]
+    Vt = np.ascontiguousarray(V.T)
+    for _ in range(n_iter):
+        WWt, WV = W @ W.T, W @ V
+        for k in range(n_components):
+            H[k] += (WV[k] - WWt[k] @ H) / max(WWt[k, k], 1e-12)
+            np.maximum(H[k], 0, out=H[k])
+        HHt, HV = H @ H.T, H @ Vt
+        for k in range(n_components):
+            W[k] += (HV[k] - l1 - HHt[k] @ W) / max(HHt[k, k], 1e-12)
+            np.maximum(W[k], 0, out=W[k])
+    return H
+
+
 def estimate_stain_matrix(rgb, n_pixels=4096, tissue_threshold=78.4, l1_reg=0.001):
     """
     Estimate the H&E stain matrix of an RGB image via non-negative matrix factorization
@@ -46,12 +71,6 @@ def estimate_stain_matrix(rgb, n_pixels=4096, tissue_threshold=78.4, l1_reg=0.00
     :return ndarray or None:
         stain matrix (hematoxylin first) with unit-norm rows, or None if there is too little tissue
     """
-    try:
-        from sklearn.decomposition import NMF
-        from sklearn.exceptions import ConvergenceWarning
-    except ImportError as e:
-        raise ImportError('HEStaining requires scikit-learn: pip install "augmend[he]"') from e
-
     rgb = rgb.reshape(-1, 3)
     if len(rgb) > n_pixels:
         # fixed seed: the estimate depends only on the image, and the augmentation rng is not consumed
@@ -61,12 +80,7 @@ def estimate_stain_matrix(rgb, n_pixels=4096, tissue_threshold=78.4, l1_reg=0.00
     if len(values) < _MIN_TISSUE_SAMPLES:
         return None
 
-    model = NMF(n_components=2, init="random", random_state=0, alpha_W=l1_reg, alpha_H=0, l1_ratio=1)
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", ConvergenceWarning)
-        model.fit(values)
-
-    M = model.components_
+    M = _nmf(values, l1_reg=l1_reg)
     norm = np.linalg.norm(M, axis=1, keepdims=True)
     if np.any(norm == 0):
         return None
@@ -110,7 +124,7 @@ class HEStaining(BaseTransform):
     Estimates the hematoxylin and eosin stain vectors via NMF of the optical densities,
     then randomly perturbs the stain vectors (by +- amount_matrix) and the stain amounts
     (by a factor 1 +- amount_stains). Images with too little tissue are returned unchanged.
-    All leading axes are treated as one image. Requires scikit-learn (pip install "augmend[he]").
+    All leading axes are treated as one image.
 
     Example: aug.add([HEStaining(), Identity()]) for (image, label) pairs
     """
