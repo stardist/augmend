@@ -1,109 +1,71 @@
 # Augme*nd*
 
-Augmentation library tailored towards the needs of microscopy images analysis. 
+Augmentation library for microscopy image analysis:
 
-*Augmend*  
+* simple augmentation pipeline for 2D and 3D numpy arrays
+* consistent transforms of image/label pairs
+* works with any data loader (e.g. a PyTorch `Dataset`)
+* optional GPU acceleration via OpenCL
 
-* provides a simple yet flexible augmentation pipeline without too many bells and whistles 
-* supports 2D and 3D images
-* operates on numpy arrays and works with any data loader (e.g. PyTorch `Dataset`)
-* offers optional GPU acceleration for compute intensive augmentions via OpenCL     
+*The project is experimental and the API may change.*
 
+![](imgs/augmerino.png)
 
-*Please note that this project is still experimental and the API might change anytime.*
-
-
-![](imgs/augmerino.png) -
-
-Currently implemented: flips and 90 degree rotations, rotations, scaling, shifts, elastic deformations, crops, intensity changes, noise, blur, cutouts, color jitter and H&E stain augmentation (see [Available augmentations](#available-augmentations)).
+See [Available augmentations](#available-augmentations) for all transforms.
 
 ## Installation
 
 Requires Python >= 3.10.
 
-`pip install augmend`
-
-With optional GPU support (via [`gputools`](https://github.com/maweigert/gputools)):
-
-`pip install "augmend[gpu]"`
-
-With H&E stain augmentation (via `scikit-learn`):
-
-`pip install "augmend[he]"`
-
-From source:
-
-`pip install git+https://github.com/stardist/augmend.git`
+```bash
+pip install augmend
+pip install "augmend[gpu]"  # GPU support via gputools
+pip install "augmend[he]"   # H&E stain augmentation via scikit-learn
+pip install git+https://github.com/stardist/augmend.git  # from source
+```
 
 ## Usage
 
 ### Basic augmentation pipeline (single images)
 
-First instantiate an augmentation pipeline class and then populate it with augmentation transforms (e.g. fliprotations, elastic transforms, etc). 
+Create a pipeline, add transforms (each applied with the given `probability`, default 1), and call it on an image:
 
 ```python
-from augmend import Augmend           
-from augmend import Elastic, FlipRot90, AdditiveNoise
+import numpy as np
+from augmend import Augmend, AdditiveNoise, Elastic, FlipRot90
 
-# define augmentation pipeline
 aug = Augmend()
+aug.add(FlipRot90(axis=(0, 1)))
+aug.add(Elastic(axis=(0, 1)))
+aug.add(AdditiveNoise(sigma=0.3), probability=0.5)
 
-# define transforms
-aug.add(FlipRot90(axis = (0,1)), probability=1)
-aug.add(Elastic(axis = (0,1)),probability=1)
-aug.add(AdditiveNoise(sigma = 0.3),probability=1)
-#...
-
-```
-
-Afterwards, it can be applied to an image `img` by simply calling `aug(img)`
-
-```python 
-import numpy as np 
-import matplotlib.pyplot as plt 
-
-# input
 img = np.zeros((128, 128), np.float32)
-img[::16] = 1 
-
-# output
+img[::16] = 1
 result = aug(img)
-
-
-plt.subplot(121);plt.title("img");plt.imshow(img)
-plt.subplot(122);plt.title("result");plt.imshow(result)
-
 ```
 ![alt text](imgs/example2d.png)
 
-### Simultanously transforming several images
+### Transforming several images together
 
-Often, one is given several input images `[X,Y,...]` that need to be transformed the same way e.g. image/label pairs for supervised learning). 
-To that end, `Augmend.add` accepts a list of transforms, which then will be applied to each image in the input with the same random seed.
+To transform several images the same way (e.g. image/label pairs), add a list of transforms, one per image. They are applied with the same random seed:
 
-```python 
-aug.add([FlipRot90(),FlipRot90()], probability=1)
-
-[X2,Y2] = aug([X,Y])
-
+```python
+aug.add([FlipRot90(), FlipRot90()])
+X2, Y2 = aug([X, Y])
 ```
 
 ### Random number generators
 
-By default, numpy's global random state is used, so `np.random.seed(...)` makes results reproducible. Alternatively, pass a `np.random.RandomState` or `np.random.Generator`, either when creating the pipeline (`Augmend(rng=...)`) or per call (`aug(x, rng=...)`). With PyTorch `DataLoader` workers, avoid passing a fixed `rng` when creating the pipeline, since every worker receives a copy of it and produces the same augmentations (see below).
+By default, numpy's global random state is used, so `np.random.seed(...)` makes results reproducible. Alternatively, pass a `np.random.RandomState` or `np.random.Generator` to the pipeline (`Augmend(rng=...)`) or to a single call (`aug(x, rng=...)`). With `DataLoader` workers, do not pass a fixed `rng` to the pipeline: every worker gets a copy and produces the same augmentations (see [Usage with PyTorch](#usage-with-pytorch)).
 
 ### Augmenting in 3D
 
-Should work the same way - in fact, almost all augmentations should accept nD arrays. The axis over which the transformation is applied can be typically set via the `axis` parameter in the transform object, e.g. `FlipRot90(axis = (0,1,2))`.
-
-Example:
-
+Almost all transforms accept nD arrays, with the transformed axes set by `axis`:
 
 ```python
 import numpy as np
 from augmend import Augmend, Elastic, FlipRot90
 
-# define augmentation pipeline
 aug = Augmend()
 aug.add([FlipRot90(axis=(0, 1, 2)),
          FlipRot90(axis=(0, 1, 2))],
@@ -123,40 +85,25 @@ x[R < 20] = 1.4
 y = np.zeros((100,) * 3, np.uint16)
 y[R < 20] = 200
 
-# resulting volume
 res = aug([x, y])
 ```
 
-Should result in a similar output like this (From left to right: original and 4 augmented volumes. Top and bottom, image `x` and labels `y`).
+Original and 4 augmented volumes (top: image `x`, bottom: labels `y`):
 
 ![alt text](imgs/example3d.png)
 
 
-### Usage with a data generator 
+### Usage with a data generator
 
-In a supervised learning setting, one often constructs a data generator  that yeilds batches of array pairs 
-
-```python
-# a simple data generator (might as well return several arrays, as for a supervised data generator) 
-def data_gen():
-    for i in range(4):
-        yield x_batch, y_batch
-```
-
-`Augmend.flow` allows to wrap that generator into the augmented one, like so
+`Augmend.flow` augments every item of an iterable, e.g. a generator of `(x_batch, y_batch)` pairs:
 
 ```python
 aug = Augmend()
+aug.add([FlipRot90(axis=(1, 2)), FlipRot90(axis=(1, 2))])
 
-aug.add([FlipRot90(axis=(1, 2)),
-         FlipRot90(axis=(1, 2))],
-        probability=0.9)
-
-aug_gen = aug.flow(data_gen())
-
-# get the results as tuple
-res = next(aug_gen)
+x_aug, y_aug = next(aug.flow(data_gen()))
 ```
+
 ### Usage with PyTorch
 
 Call the pipeline inside `Dataset.__getitem__`. Drawing the seed from torch gives each `DataLoader` worker and epoch different augmentations, and `torch.manual_seed` makes them reproducible:
@@ -194,9 +141,7 @@ For `tf.data` pipelines, wrap the pipeline with `tf.numpy_function`.
 
 ### RGB and histology (H&E) images
 
-`ColorJitter` randomly changes brightness, contrast, saturation and hue of RGB images (channels last, `uint8` or float in [0, 1]), following the definitions of torchvision's `ColorJitter`.
-
-`HEStaining` estimates the hematoxylin and eosin stain vectors of an RGB image (channels last, `uint8` or float in [0, 1]) and randomly perturbs them and the stain amounts. Tiles with too little tissue are returned unchanged. For images with a bright background, `IntensityScaleShift(invert=True)` scales and shifts `1 - x`, so the background stays bright:
+`ColorJitter`, `HEStaining` and `IntensityScaleShift(invert=True)` work on RGB images (channels last, `uint8` or float in [0, 1]). `HEStaining` returns tiles with too little tissue unchanged:
 
 ```python
 from augmend import Augmend, ColorJitter, FlipRot90, HEStaining, Identity, IntensityScaleShift
@@ -210,9 +155,9 @@ aug.add([ColorJitter(brightness=0.1, contrast=0.1, saturation=0.1, hue=0.02), Id
 img2, lbl2 = aug([img, lbl])  # img: float RGB in [0, 1] of shape (H, W, 3)
 ```
 
-### Transforming arrays on the GPU
+### Filling pixels outside the image
 
-`Scale`, `IsotropicScale`, `Rotate`, `Shift` and `Elastic` take `mode` and `cval`, so that image and labels can be filled differently, e.g. a reflected image with labels of -1 for pixels to ignore:
+`Scale`, `IsotropicScale`, `Rotate`, `Shift` and `Elastic` take `mode` and `cval` (as in `scipy.ndimage`), e.g. to reflect the image and set labels of pixels to ignore to -1:
 
 ```python
 from augmend import Augmend, Scale
@@ -222,10 +167,9 @@ aug.add([Scale(axis=(0, 1), amount=(0.7, 1.3), order=1, mode="reflect"),
          Scale(axis=(0, 1), amount=(0.7, 1.3), order=0, mode="constant", cval=-1)])
 ```
 
-Some transforms (e.g. `Elastic` and `Scale`) allow to use the GPU for the transformation (which can be a bottleneck) via the keyword `use_gpu`. This requires additionally the installation of [`gputools`](https://github.com/maweigert/gputools), e.g. via `pip install "augmend[gpu]"`.
+### GPU
 
-
-
+`Elastic`, `Scale`, `IsotropicScale`, `Shift` and `GaussianBlur` run on the GPU with `use_gpu=True`, which requires [`gputools`](https://github.com/maweigert/gputools) (`pip install "augmend[gpu]"`).
 
 ### Available augmentations
 
@@ -255,4 +199,20 @@ Each example shows the input followed by three random outputs, created with [`sc
 | `HEStaining()` | Random perturbation of the estimated H&E stain vectors and stain amounts (requires `augmend[he]`) | <img src="imgs/examples/he_staining.png" width="400"> |
 | `IntensityScaleShift(scale=(0.5, 1.5), shift=(-0.1, 0.1), axis=(0, 1), invert=True)` | Scale and shift `1 - x` per channel, so a bright background stays bright | <img src="imgs/examples/intensity_scale_shift_invert.png" width="400"> |
 
-Transforms can be combined: `t1 + t2` applies both in sequence, `t1 | t2` applies one of them chosen at random. `Identity()` leaves the input unchanged (e.g. for labels that should not get intensity changes), and `Lambda(func)` wraps a function `func(x, rng)`.
+Transforms can be combined: `t1 + t2` applies both in sequence, `t1 | t2` one of them at random. `Identity()` leaves the input unchanged (e.g. labels under intensity transforms), and `Lambda(func)` wraps a function `func(x, rng)`. `Choice(t1, t2, weights=...)` is a pipeline that applies one of its transforms at random.
+
+## Changelog
+
+### 0.2.0
+
+- New: `ColorJitter`, `HEStaining`, `IntensityScaleShift(invert=True)`, `Scale(isotropic=...)`, `cval` for geometric transforms, `rng` for `Choice`, example images in `augmend.data`
+- `rng` can be a `np.random.Generator`; pipelines are picklable and work with `DataLoader` workers
+- Faster `Elastic` and `GaussianBlur` (same output)
+- Fixed: `DropPlanes` used `n` as plane thickness instead of `width`, `GaussianBlur` failed for scalar `amount`
+
+Breaking:
+
+- Requires Python >= 3.10
+- Removed `tf_map`, `torch_wrap` and `augmend.torch_utils` (see [Usage with PyTorch](#usage-with-pytorch))
+- `aug(x, rng=r)` no longer replaces the pipeline rng; use `Augmend(rng=r)`
+- `Scale`, `IsotropicScale` and `IntensityScaleShift` draw scale factors log-uniformly and require `0 < low <= high`, so results differ from 0.1.x
