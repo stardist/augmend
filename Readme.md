@@ -140,6 +140,12 @@ For `tf.data` pipelines, wrap the pipeline with `tf.numpy_function`.
 
 ### RGB and histology (H&E) images
 
+For normalized float images, `Gamma(gamma=(0.67, 1.5))` draws a log-uniform exponent for positive values.
+All pixels share the exponent by default. Use `axis=(0, 1)` on YXC images to draw one per channel.
+`IntensityClip(level=(0.7, 1))` clips at a uniform threshold and divides by it.
+`Quantize(levels=(16, 64))` samples a log-uniform integer number of levels between zero and one
+and rounds values outside that interval on the same grid. Each transform also accepts a fixed scalar.
+
 `ColorJitter`, `HEStaining` and `IntensityScaleShift(invert=True)` work on RGB images (channels last, `uint8` or float in [0, 1]). `HEStaining` returns tiles with too little tissue unchanged:
 
 ```python

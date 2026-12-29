@@ -68,6 +68,76 @@ class IntensityScaleShift(BaseTransform):
 
 
 
+def _positive_range(value, name):
+    bounds = (value, value) if np.isscalar(value) else tuple(value)
+    if len(bounds) != 2 or not 0 < bounds[0] <= bounds[1] < np.inf:
+        raise ValueError(f"{name} must be a positive number or a range 0 < low <= high, got {value!r}")
+    return bounds
+
+
+def _float_image(x):
+    x = np.asarray(x)
+    if not np.issubdtype(x.dtype, np.floating):
+        raise ValueError(f"expected a normalized floating-point image, got {x.dtype}")
+    return x
+
+
+def _gamma(x, rng, gamma, axis):
+    x = _float_image(x)
+    axes = _flatten_axis(x.ndim, axis)
+    size = tuple(1 if i in axes else s for i, s in enumerate(x.shape))
+    exponent = np.exp(_validate_rng(rng).uniform(*np.log(gamma), size=size)).astype(x.dtype)
+    return np.power(x, exponent, out=x.copy(), where=x > 0)
+
+
+class Gamma(BaseTransform):
+    """Raise positive intensities to a log-uniform power and keep nonpositive values.
+
+    Float images share one exponent by default. Use axis=(0, 1) for independent
+    channels in YXC, or axis=(0, 1, 2) in ZYXC. A scalar fixes the exponent.
+    """
+
+    def __init__(self, gamma=(0.67, 1.5), axis=None):
+        super().__init__(dict(gamma=_positive_range(gamma, "gamma"), axis=axis), _gamma)
+
+
+def _intensity_clip(x, rng, level):
+    x = _float_image(x)
+    threshold = x.dtype.type(_validate_rng(rng).uniform(*level))
+    return np.minimum(x, threshold) / threshold
+
+
+class IntensityClip(BaseTransform):
+    """Clip a normalized float image at a fixed or uniformly sampled level and divide by it.
+
+    One threshold applies to all channels. Negative values are scaled too.
+    """
+
+    def __init__(self, level=(0.7, 1.0)):
+        super().__init__(dict(level=_positive_range(level, "level")), _intensity_clip)
+
+
+def _quantize(x, rng, levels):
+    x = _float_image(x)
+    count = round(np.exp(_validate_rng(rng).uniform(*np.log(levels))))
+    steps = count - 1
+    return np.rint(x * steps) / steps
+
+
+class Quantize(BaseTransform):
+    """Round a float image to equally spaced levels including zero and one.
+
+    Use an integer or a log-uniform range rounded to an integer. Values outside
+    [0, 1] are rounded on the same grid without clipping.
+    """
+
+    def __init__(self, levels=(16, 64)):
+        bounds = _positive_range(levels, "levels")
+        if bounds[0] < 2 or not all(isinstance(n, (int, np.integer)) for n in bounds):
+            raise ValueError(f"levels must be integers >= 2, got {levels!r}")
+        super().__init__(dict(levels=bounds), _quantize)
+
+
 # ITU-R 601-2 luma, as used by torchvision/PIL for grayscale conversion
 _RGB_TO_GRAY = np.array([0.2989, 0.587, 0.114], np.float32)
 

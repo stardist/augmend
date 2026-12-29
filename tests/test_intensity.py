@@ -3,7 +3,54 @@ import pickle
 import numpy as np
 import pytest
 
-from augmend import Augmend, ColorJitter, Identity, IntensityScaleShift
+from augmend import Augmend, ColorJitter, Gamma, Identity, IntensityClip, IntensityScaleShift, Quantize
+
+
+@pytest.mark.parametrize("shape", [(16, 32), (8, 16, 32)])
+def test_gamma_channels(shape):
+    spatial = tuple(range(len(shape)))
+    gray = np.full(shape, 0.4, np.float32)
+    gamma = Gamma(axis=spatial)
+    y = gamma(gray, rng=np.random.RandomState(1))
+    assert np.ptp(y) == 0
+    assert np.array_equal(y, gamma(gray[..., None], rng=np.random.RandomState(1))[..., 0])
+    rgb = np.repeat(gray[..., None], 3, axis=-1)
+    assert np.ptp(Gamma()(rgb)) == 0
+    channels = gamma(rgb, rng=np.random.RandomState(1)).reshape(-1, 3)
+    assert np.all(np.ptp(channels, axis=0) == 0) and np.ptp(channels[0]) > 0
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_normalized_intensities(dtype):
+    x = np.array([-0.5, 0, 0.25, 0.75, 1, 1.5], dtype=dtype)
+    with np.errstate(invalid="raise"):
+        np.testing.assert_allclose(Gamma(0.5)(x), [-0.5, 0, 0.5, np.sqrt(0.75), 1, np.sqrt(1.5)])
+    np.testing.assert_allclose(IntensityClip(0.5)(x), [-1, 0, 0.5, 1, 1, 1])
+    np.testing.assert_allclose(Quantize(4)(x), [-2/3, 0, 1/3, 2/3, 1, 4/3])
+    np.testing.assert_array_equal(x, [-0.5, 0, 0.25, 0.75, 1, 1.5])
+    for op in (Gamma(), IntensityClip(), Quantize()):
+        y = op(x, rng=np.random.default_rng(42))
+        assert y.dtype == dtype and y.shape == x.shape
+        assert np.array_equal(y, pickle.loads(pickle.dumps(op))(x, rng=np.random.default_rng(42)))
+        with pytest.raises(ValueError, match="floating-point"):
+            op(np.zeros(4, np.uint8))
+
+
+def test_quantize_grid():
+    x = np.linspace(0, 1, 1024, dtype=np.float32)
+    rng = np.random.RandomState(0)
+    for _ in range(50):
+        y = np.unique(Quantize()(x, rng=rng))
+        assert 16 <= len(y) <= 64
+        np.testing.assert_allclose(y, np.linspace(0, 1, len(y)), rtol=1e-6)
+        assert y[0] == 0 and y[-1] == 1
+
+
+@pytest.mark.parametrize("op,value", [(Gamma, 0), (Gamma, (2, 1)), (IntensityClip, (-1, 1)),
+                                       (IntensityClip, np.inf), (Quantize, 1), (Quantize, (2, 8.5))])
+def test_invalid_intensity_ranges(op, value):
+    with pytest.raises(ValueError):
+        op(value)
 
 
 def test_invert_keeps_background():
